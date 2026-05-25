@@ -1,0 +1,47 @@
+name: Transfer Candidate Branch
+
+on:
+  push:
+    branches-ignore:
+      - main
+
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout candidate branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.ref_name }}
+
+      - name: Push branch to Front-end-test-results
+        env:
+          PAT: ${{ secrets.FRONT_END_INTERVIEW_AUTOMTATION }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          # Remove the GITHUB_TOKEN credential set by actions/checkout
+          git config --unset-all http.https://github.com/.extraheader || true
+
+          # Set git identity required for the removal commit
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+
+          # Remove the workflow file so we don't need 'workflow' scope in the PAT
+          # (candidate branches inherit this file from main, but results repo doesn't need it)
+          git rm --cached .github/workflows/transfer-submission.yml 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "chore: remove automation workflow from submission"
+
+          git remote add submissions https://x-access-token:${PAT}@github.com/Ceres-co/Front-end-test-results.git
+          git push submissions HEAD:refs/heads/${BRANCH} --force
+
+      - name: Delete branch from nextjs-dev-test
+        env:
+          PAT: ${{ secrets.FRONT_END_INTERVIEW_AUTOMTATION }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          curl -s -X DELETE \
+            -H "Authorization: Bearer ${PAT}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/Ceres-co/nextjs-dev-test/git/refs/heads/${BRANCH}"
+          echo "Deleted branch ${BRANCH} from nextjs-dev-test"
